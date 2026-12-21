@@ -14,6 +14,17 @@ and whether it was a false detection. It also keeps track of who is at home.
   (change `entering_when` under **Configure** if it is the other way)
 
 ## Install
+
+**1.** Open the integration in your Marketplace, select **Install**, and restart if asked:
+
+[![Open the Doorbell Visits repository in the Home Assistant Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=Amir-Yu&repository=doorbell-visits&category=integration)
+
+**2.** Then add it:
+
+[![Add the Doorbell Visits integration to Home Assistant.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=doorbell_visits)
+
+Or by hand:
+
 1. **Settings → Marketplace → Add from link**, enter `https://github.com/Amir-Yu/doorbell-visits`
    (on Home Assistant older than 2026.11: HACS → ⋮ → Custom repositories, type Integration).
 2. Open **Doorbell Visits** in the list, select **Install**, and restart if Home Assistant asks.
