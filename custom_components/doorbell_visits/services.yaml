@@ -1,0 +1,53 @@
+get_visits:
+  fields:
+    camera:
+      selector:
+        text:
+    limit:
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 300
+    include_rejected:
+      default: true
+      selector:
+        boolean:
+compose_notification:
+  fields:
+    visit_id:
+      required: true
+      selector:
+        text:
+    person_visible:
+      default: true
+      selector:
+        boolean:
+    who:
+      selector:
+        text:
+    detail:
+      selector:
+        text:
+    timeout:
+      default: 120
+      selector:
+        number:
+          min: 0
+          max: 300
+          unit_of_measurement: s
+set_presence:
+  fields:
+    person:
+      required: true
+      selector:
+        entity:
+          domain: person
+    state:
+      required: true
+      selector:
+        select:
+          options:
+            - home
+            - away
+reset_unknown_estimate:

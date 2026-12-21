@@ -1,0 +1,32 @@
+# Example: push a notification for every doorbell visit.
+# Change the camera names and the notify action to yours.
+alias: Doorbell visit notification
+mode: parallel
+max: 3
+triggers:
+  - trigger: event
+    event_type: doorbell_visits_visit_started
+    event_data:
+      camera: doorbell
+actions:
+  - alias: Wait for the visit and get its text
+    action: doorbell_visits.compose_notification
+    response_variable: visit
+    data:
+      visit_id: "{{ trigger.event.data.visit_id }}"
+  - condition: template
+    value_template: "{{ visit.found }}"
+  - action: notify.mobile_app_phone
+    data:
+      title: "{{ visit.title }}"
+      message: "{{ visit.body }}"
+      data:
+        attachment:
+          # Relative and without a query string, so the iOS app can load it
+          url: "{{ visit.image_path }}"
+          content-type: jpeg
+        push:
+          sound:
+            name: default
+            critical: "{{ 1 if visit.critical else 0 }}"
+            volume: 1

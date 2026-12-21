@@ -1,0 +1,282 @@
+"""Run the integration inside a real Home Assistant core (no live system)."""
+
+import asyncio
+from datetime import timedelta
+import json
+from pathlib import Path
+import shutil
+from unittest.mock import patch
+
+import pytest
+import yaml
+
+pytest.importorskip("pytest_homeassistant_custom_component")
+
+from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import (
+    async_capture_events,
+    async_fire_mqtt_message,
+    async_fire_time_changed,
+    async_mock_service,
+)
+
+DOMAIN = "doorbell_visits"
+CLIENT = "custom_components.doorbell_visits.frigate.FrigateClient"
+FORM = {
+    "frigate_url": "http://frigate:5000",
+    "camera": "doorbell",
+    "door_sensor": "binary_sensor.front_door",
+    "other_door_sensors": ["binary_sensor.back_door"],
+}
+
+
+@pytest.fixture(autouse=True)
+def _enable(enable_custom_integrations):
+    return
+
+
+def record(event_id, sub=None, end=True):
+    now = dt_util.utcnow().timestamp()
+    return {
+        "id": event_id, "camera": "doorbell", "label": "person",
+        "start_time": now, "end_time": now + 5 if end else None, "sub_label": sub,
+        "data": {
+            "box": [0.3, 0.2, 0.3, 0.6], "top_score": 0.9,
+            "path_data": [[[0.2, 0.9], now], [[0.9, 0.9], now + 4]],
+        },
+    }
+
+
+async def send(hass, kind, event):
+    async_fire_mqtt_message(
+        hass, "frigate/events", json.dumps({"type": kind, "after": event})
+    )
+    await hass.async_block_till_done()
+
+
+async def advance(hass, freezer, seconds):
+    freezer.tick(timedelta(seconds=seconds))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_visit_end_to_end(hass: HomeAssistant, mqtt_mock, freezer):
+    events = {"a": record("a", "alex")}
+    hass.config.components.add("frigate")
+
+    async def get_event(_self, event_id):
+        return events.get(event_id)
+
+    async def version(_self):
+        return "0.18.4"
+
+    with patch(f"{CLIENT}.async_get_event", get_event), patch(
+        f"{CLIENT}.async_get_version", version
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "user"}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            FORM,
+        )
+        assert result["type"] == "create_entry"
+        await hass.async_block_till_done()
+
+        started = async_capture_events(hass, f"{DOMAIN}_visit_started")
+        done = async_capture_events(hass, f"{DOMAIN}_visit")
+
+        await send(hass, "new", events["a"])
+        assert started[0].data["visit_id"] == "a"
+        busy = "binary_sensor.doorbell_visits_doorbell_visit_in_progress"
+        assert hass.states.get(busy).state == "on"
+
+        await send(hass, "end", events["a"])
+        await advance(hass, freezer, 9)
+        assert not done
+        await advance(hass, freezer, 2)
+
+        assert done[0].data["names"] == ["Alex"]
+        assert done[0].data["direction"] == "arriving"
+        assert done[0].data["image_path"].endswith("/a/snapshot.jpg")
+        assert hass.states.get(busy).state == "off"
+        last = hass.states.get("sensor.doorbell_visits_doorbell_last_visit")
+        assert last.state == "arriving"
+
+        log = await hass.services.async_call(
+            DOMAIN, "get_visits", {}, blocking=True, return_response=True
+        )
+        assert [v["visit_id"] for v in log["visits"]] == ["a"]
+
+        entry = hass.config_entries.async_entries(DOMAIN)[0]
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_frigate_down_uses_mqtt_record(hass: HomeAssistant, mqtt_mock, freezer):
+    async def get_event(_self, event_id):
+        return None
+
+    async def version(_self):
+        return "0.18.4"
+
+    with patch(f"{CLIENT}.async_get_event", get_event), patch(
+        f"{CLIENT}.async_get_version", version
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={"source": "user"},
+            data=FORM,
+        )
+        assert result["type"] == "create_entry"
+        await hass.async_block_till_done()
+        done = async_capture_events(hass, f"{DOMAIN}_visit")
+
+        event = record("b")
+        await send(hass, "new", event)
+        await send(hass, "end", event)
+        await advance(hass, freezer, 11)
+
+        assert done[0].data["direction"] == "arriving"
+        assert done[0].data["image_path"] is None  # no frigate integration
+
+
+async def setup(hass, events):
+    async def get_event(_self, event_id):
+        return events.get(event_id)
+
+    async def version(_self):
+        return "0.18.4"
+
+    patches = [
+        patch(f"{CLIENT}.async_get_event", get_event),
+        patch(f"{CLIENT}.async_get_version", version),
+    ]
+    for item in patches:
+        item.start()
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": "user"},
+        data=FORM,
+    )
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+    return patches
+
+
+async def call(hass, action, data=None, response=False):
+    return await hass.services.async_call(
+        DOMAIN, action, data or {}, blocking=True, return_response=response
+    )
+
+
+async def test_presence_and_notification(hass: HomeAssistant, mqtt_mock, freezer):
+    front = "binary_sensor.front_door"
+    service = "binary_sensor.back_door"
+    hass.states.async_set("person.alex", "home")
+    hass.states.async_set(front, "unknown")  # the dead sensor
+    hass.states.async_set(service, "off")
+    event = record("a", "alex")
+    start = event["start_time"]
+    event["data"]["path_data"] = [[[0.9, 0.9], start], [[0.2, 0.9], start + 4]]
+    patches = await setup(hass, {"a": event})
+    changes = async_capture_events(hass, f"{DOMAIN}_presence_changed")
+    presence = "sensor.doorbell_visits_alex_presence"
+    assert hass.states.get(presence).state == "home"
+    assert hass.states.get("sensor.doorbell_visits_coverage").state == "partial"
+
+    await send(hass, "new", event)
+    waiting = asyncio.ensure_future(
+        call(hass, "compose_notification", {"visit_id": "a", "who": None}, True)
+    )
+    await send(hass, "end", event)
+    await advance(hass, freezer, 11)
+
+    text = await waiting
+    assert text["found"]
+    assert text["title"] == "\U0001F6AA Alex leaving"
+    state = hass.states.get(presence)
+    assert (state.state, state.attributes["confidence"]) == ("away", "medium")
+    assert changes[0].data["to"] == "away"
+
+    hass.states.async_set(service, "on")
+    await hass.async_block_till_done()
+    assert hass.states.get(presence).state == "home"  # the phone takes over
+
+    await call(hass, "set_presence", {"person": "person.alex", "state": "away"})
+    assert hass.states.get(presence).attributes["source"] == "manual"
+    await call(hass, "reset_unknown_estimate")
+
+    missing = await call(
+        hass, "compose_notification", {"visit_id": "nope", "timeout": 0}, True
+    )
+    assert missing == {"found": False, "reason": "timeout"}
+
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    for item in patches:
+        item.stop()
+
+
+async def test_options_reject_bad_entrances(hass: HomeAssistant, mqtt_mock, freezer):
+    patches = await setup(hass, {})
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "entrances": [{"camera": "doorbell"}],
+            "people": {"Alex": "person.alex"},
+            "door_window": 60,
+            "min_area_percent": 1.22,
+            "night_start": 2,
+            "night_end": 6,
+        },
+    )
+    assert result["errors"] == {"entrances": "invalid_entrances"}
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    for item in patches:
+        item.stop()
+
+
+async def settle():
+    """Let tasks run without waiting for the automation to finish."""
+    for _ in range(100):
+        await asyncio.sleep(0)
+
+
+async def test_automation_file_sends_notification(
+    hass: HomeAssistant, mqtt_mock, freezer
+):
+    hass.config.components.add("frigate")
+    event = record("a", "alex")
+    patches = await setup(hass, {"a": event})
+
+    phone = async_mock_service(hass, "notify", "mobile_app_phone")
+    path = Path(__file__).parents[1] / "examples/notification.yaml"
+    config = yaml.safe_load(path.read_text())
+    assert await async_setup_component(hass, "automation", {"automation": [config]})
+    await hass.async_block_till_done()
+
+    for kind in ("new", "end"):
+        async_fire_mqtt_message(
+            hass, "frigate/events", json.dumps({"type": kind, "after": event})
+        )
+        await settle()
+    freezer.tick(timedelta(seconds=11))
+    async_fire_time_changed(hass)
+    await settle()
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert len(phone) == 1
+    assert phone[0].data["title"] == "\U0001F3E0 Alex arriving"
+    assert phone[0].data["message"] == ""
+    data = phone[0].data["data"]
+    assert data["attachment"]["url"] == "/api/frigate/notifications/a/snapshot.jpg"
+    assert data["push"]["sound"]["critical"] == 0
+
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    for item in patches:
+        item.stop()

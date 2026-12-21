@@ -1,0 +1,9 @@
+__pycache__/
+.pytest_cache/
+.venv/
+.DS_Store
+# local only: personal plan, automation and real event data
+private/
+docs/
+doorbell_visits.md
+tests/fixtures/

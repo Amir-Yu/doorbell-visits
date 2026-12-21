@@ -1,0 +1,143 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "data": {
+          "frigate_url": "Frigate API URL",
+          "camera": "Frigate doorbell camera name",
+          "door_sensor": "Door sensor at that camera",
+          "other_door_sensors": "Sensors of other doors without a camera"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot connect to Frigate"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "entrances": "Entrances",
+          "people": "Face name to person",
+          "door_window": "Door opening window (seconds)",
+          "min_area_percent": "Smallest person box (% of frame)",
+          "night_start": "Night starts (hour)",
+          "night_end": "Night ends (hour)"
+        }
+      }
+    },
+    "error": {
+      "invalid_entrances": "Each entrance needs a name; each camera only once",
+      "invalid_people": "Map each face name to a person entity"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "last_visit": {
+        "name": "Last visit",
+        "state": {
+          "arriving": "Arriving",
+          "leaving": "Leaving",
+          "at_door": "At the door",
+          "passing": "Passing",
+          "unknown": "Unknown",
+          "mixed": "Mixed"
+        }
+      },
+      "presence": {
+        "name": "{person} presence",
+        "state": {
+          "home": "Home",
+          "away": "Away",
+          "unknown": "Unknown"
+        }
+      },
+      "people_home": {
+        "name": "People home"
+      },
+      "unknown_inside_estimate": {
+        "name": "Unknown inside (estimate)"
+      },
+      "coverage": {
+        "name": "Coverage",
+        "state": {
+          "complete": "Complete",
+          "partial": "Partial"
+        }
+      }
+    },
+    "binary_sensor": {
+      "visit_in_progress": {
+        "name": "Visit in progress"
+      },
+      "house_empty": {
+        "name": "House empty (not for security)"
+      }
+    }
+  },
+  "services": {
+    "get_visits": {
+      "name": "Get visits",
+      "description": "Return the visit log, including rejected visits.",
+      "fields": {
+        "camera": {
+          "name": "Camera",
+          "description": "Only this camera."
+        },
+        "limit": {
+          "name": "Limit",
+          "description": "Newest visits to return."
+        },
+        "include_rejected": {
+          "name": "Include rejected",
+          "description": "Include false detections."
+        }
+      }
+    },
+    "compose_notification": {
+      "name": "Compose notification",
+      "description": "Wait for a visit and return its notification text.",
+      "fields": {
+        "visit_id": {
+          "name": "Visit",
+          "description": "From the visit started event."
+        },
+        "person_visible": {
+          "name": "Person visible",
+          "description": "What the AI saw in the photo."
+        },
+        "who": {
+          "name": "Who",
+          "description": "AI description, used when nobody is recognized."
+        },
+        "detail": {
+          "name": "Detail",
+          "description": "Notable things the AI saw."
+        },
+        "timeout": {
+          "name": "Timeout",
+          "description": "How long to wait for the visit."
+        }
+      }
+    },
+    "set_presence": {
+      "name": "Set presence",
+      "description": "Correct where someone is. Holds until the next crossing or phone change.",
+      "fields": {
+        "person": {
+          "name": "Person",
+          "description": "Who."
+        },
+        "state": {
+          "name": "State",
+          "description": "Home or away."
+        }
+      }
+    },
+    "reset_unknown_estimate": {
+      "name": "Reset unknown estimate",
+      "description": "Set the unrecognized-people estimate to zero."
+    }
+  }
+}
