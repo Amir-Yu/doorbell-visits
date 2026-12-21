@@ -71,20 +71,28 @@ class Presence:
         self,
         entrance: str,
         has_sensor: bool,
-        people: Sequence[tuple[str | None, bool]],
+        people: Sequence[tuple[str | None, bool, bool]],
         start: float,
         end: float,
         now: float,
     ) -> None:
-        """Apply a finished visit. people: (person or None, is entering)."""
-        for person, entering in people:
+        """Apply a finished visit.
+
+        people: (person or None, ends up entering, turned back on the way).
+        """
+        for person, entering, round_trip in people:
+            if round_trip and not person:
+                continue  # an unknown person who came back changes no count
             crossing = {
                 "person": person,
                 "entering": entering,
                 "entrance": entrance,
-                "time": end if entering else start,
+                "time": end if entering or round_trip else start,
                 "from": start - self._window,
-                "until": end + self._window if entering else start + EXIT_LAG,
+                # The door may open at any point of a round trip
+                "until": end + self._window
+                if entering
+                else (end if round_trip else start) + EXIT_LAG,
             }
             if not has_sensor:
                 # Camera alone: recognized people only

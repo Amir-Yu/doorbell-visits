@@ -38,6 +38,8 @@
         "name": "Last visit",
         "state": {
           "arriving": "Arriving",
+          "out_and_back": "Went out and came back",
+          "came_and_left": "Came and left",
           "leaving": "Leaving",
           "at_door": "At the door",
           "passing": "Passing",

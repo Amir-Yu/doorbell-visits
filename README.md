@@ -35,7 +35,8 @@ Face names are matched to Home Assistant persons by name; change the map under *
 
 ## Visits
 A visit closes after 10 s without a person event (90 s at most). Each person in it gets their own
-direction; the overall one is `mixed` when they differ.
+direction; the overall one is `mixed` when they differ. Someone who turns back is reported as
+`out_and_back` or `came_and_left`, and presence follows the last leg.
 
 | Item | Meaning |
 |---|---|

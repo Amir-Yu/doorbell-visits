@@ -34,7 +34,7 @@ def house(complete=False, state=None):
 
 
 def visit(h, entering, who=ALEX, t=T, sensor=True, now=None):
-    h.visit("Front", sensor, [(who, entering)], t, t + 10, now or t + 20)
+    h.visit("Front", sensor, [(who, entering, False)], t, t + 10, now or t + 20)
 
 
 class Crossing(unittest.TestCase):
@@ -89,6 +89,21 @@ class Crossing(unittest.TestCase):
         s = h.status(ALEX, T + MIN)
         self.assertEqual((s["state"], s["confidence"]), ("away", "medium"))
         visit(h, True, who=None, sensor=False, t=T + 100)
+        self.assertEqual(h.unknown_inside, 0)
+
+
+class RoundTrip(unittest.TestCase):
+    def test_member_follows_the_last_leg(self):
+        h = house()
+        h.phone(ALEX, False, 10)
+        h.door_opened("Front", T + 8)
+        h.visit("Front", True, [(ALEX, True, True)], T, T + 20, T + 30)
+        self.assertEqual(h.status(ALEX, T + 31)["state"], "home")
+
+    def test_unknown_round_trip_is_not_counted(self):
+        h = house()
+        h.door_opened("Front", T + 8)
+        h.visit("Front", True, [(None, True, True), (None, False, True)], T, T + 20, T + 30)
         self.assertEqual(h.unknown_inside, 0)
 
 
@@ -204,6 +219,12 @@ class Message(unittest.TestCase):
     def test_mixed(self):
         m = n.compose(v([("Sam", "arriving"), ("Alex", "leaving")]))
         self.assertEqual(m["title"], "↔️ Sam arriving, Alex leaving")
+
+    def test_round_trips(self):
+        self.assertEqual(n.compose(v([("Kim", "out_and_back")]))["title"],
+                         "\U0001F501 Kim went out and came back")
+        self.assertEqual(n.compose(v([(None, "came_and_left")]))["title"],
+                         "\u21a9\ufe0f Someone came and left")
 
     def test_critical(self):
         unknown = v([(None, "at_door")], night=True)

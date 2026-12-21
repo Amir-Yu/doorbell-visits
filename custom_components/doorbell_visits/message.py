@@ -9,6 +9,8 @@ PHRASES = {
     "leaving": ("🚪", "leaving"),
     "at_door": ("🔔", "at the door"),
     "passing": ("👀", "by the door"),
+    "out_and_back": ("🔁", "went out and came back"),
+    "came_and_left": ("↩️", "came and left"),
     "unknown": ("👀", "by the door"),
 }
 EMPTY = {"", "none", "n/a", "-", "nothing", "no one", "nobody"}

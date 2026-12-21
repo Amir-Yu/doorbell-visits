@@ -65,6 +65,22 @@ def rejection_reason(event: Event, min_area: float) -> str | None:
     return None
 
 
+def _legs(xs: list[float]) -> list[str]:
+    """Walks of at least DX_THRESHOLD, split where the person turned back."""
+    legs: list[str] = []
+    low = high = xs[0]
+    for x in xs[1:]:
+        low, high = min(low, x), max(high, x)
+        heading = legs[-1] if legs else None
+        if heading != "arriving" and x - low >= DX_THRESHOLD:
+            legs.append("arriving")
+            high = x
+        elif heading != "leaving" and high - x >= DX_THRESHOLD:
+            legs.append("leaving")
+            low = x
+    return legs
+
+
 def direction(
     events: Iterable[Event], mode: str = "dx", entering_when: str = "dx_positive"
 ) -> str:
@@ -90,6 +106,9 @@ def direction(
     if not points:
         return "unknown"
     xs = [x if entering_when == "dx_positive" else 1 - x for _, x, _ in points]
+    legs = _legs(xs)
+    if legs and legs[0] != legs[-1]:
+        return "out_and_back" if legs[0] == "leaving" else "came_and_left"
     dx = xs[-1] - xs[0]
     if dx >= DX_THRESHOLD:
         return "arriving"

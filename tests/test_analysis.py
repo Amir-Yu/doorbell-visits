@@ -49,6 +49,26 @@ class Direction(unittest.TestCase):
         self.assertEqual(run(raw(x=()))["direction"], "unknown")
 
 
+class RoundTrips(unittest.TestCase):
+    def test_out_and_back_in_one_track(self):
+        result = run(raw(x=(0.62, 0.42, 0.18, 0.39, 0.93)))
+        self.assertEqual(result["direction"], "out_and_back")
+
+    def test_came_and_left(self):
+        self.assertEqual(run(raw(x=(0.2, 0.9, 0.25)))["direction"], "came_and_left")
+
+    def test_small_wobble_is_not_a_round_trip(self):
+        self.assertEqual(run(raw(x=(0.3, 0.6, 0.5, 0.9)))["direction"], "arriving")
+        self.assertEqual(run(raw(x=(0.876, 0.7, 0.8)))["direction"], "at_door")
+
+    def test_three_legs_report_the_same_start_and_end(self):
+        self.assertEqual(run(raw(x=(0.2, 0.8, 0.4, 0.9)))["direction"], "arriving")
+
+    def test_mirrored_entrance(self):
+        events = [a.parse_event(raw(x=(0.38, 0.82, 0.07)))]
+        self.assertEqual(a.direction(events, "dx", "dx_negative"), "out_and_back")
+
+
 class Names(unittest.TestCase):
     def test_tuple_sub_label_and_capitalisation(self):
         self.assertEqual(run(raw(sub=["alex", 0.91]))["names"], ["Alex"])
@@ -95,7 +115,7 @@ class SameSpot(unittest.TestCase):
         result = run(raw("a", x=(0.3, 0.77), start=0, end=15),
                      raw("b", x=(0.75, 0.38), start=19, end=59))
         self.assertEqual(len(result["people"]), 1)
-        self.assertEqual(result["direction"], "at_door")
+        self.assertEqual(result["direction"], "came_and_left")
 
     def test_named_and_unnamed_stay_apart_when_simultaneous(self):
         result = run(raw("a", x=(0.3, 0.7), sub="alex", start=0, end=15),

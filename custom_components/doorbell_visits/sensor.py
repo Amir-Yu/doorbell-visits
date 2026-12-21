@@ -42,7 +42,16 @@ class LastVisitSensor(CameraEntity, SensorEntity):
     """Direction of the last accepted visit."""
 
     _attr_device_class = SensorDeviceClass.ENUM
-    _attr_options = ["arriving", "leaving", "at_door", "passing", "unknown", "mixed"]
+    _attr_options = [
+        "arriving",
+        "leaving",
+        "out_and_back",
+        "came_and_left",
+        "at_door",
+        "passing",
+        "unknown",
+        "mixed",
+    ]
 
     @property
     def native_value(self) -> str | None:

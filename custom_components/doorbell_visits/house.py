@@ -32,6 +32,13 @@ from .const import (
 from .presence import Presence
 
 TICK = timedelta(minutes=1)
+# direction -> (ends up entering, turned back on the way)
+LAST_LEG = {
+    "arriving": (True, False),
+    "leaving": (False, False),
+    "out_and_back": (True, True),
+    "came_and_left": (False, True),
+}
 
 
 class House:
@@ -155,14 +162,15 @@ class House:
             return
         people = []
         for item in visit["people"]:
-            if item["direction"] not in ("arriving", "leaving"):
+            if item["direction"] not in LAST_LEG:
                 continue
             person = None
             if item["name"]:
                 person = self.names.get(item["name"].lower())
                 if person is None:
                     continue  # a known face that is not a household member
-            people.append((person, item["direction"] == "arriving"))
+            entering, round_trip = LAST_LEG[item["direction"]]
+            people.append((person, entering, round_trip))
 
         contact = entrance[CONF_CONTACT] and self.hass.states.get(entrance[CONF_CONTACT])
         self.presence.visit(
