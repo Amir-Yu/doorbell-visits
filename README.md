@@ -28,8 +28,8 @@ Or by hand:
 1. **Settings → Marketplace → Add from link**, enter `https://github.com/Amir-Yu/doorbell-visits`
    (on Home Assistant older than 2026.11: HACS → ⋮ → Custom repositories, type Integration).
 2. Open **Doorbell Visits** in the list, select **Install**, and restart if Home Assistant asks.
-3. **Settings → Devices & services → Add integration → Doorbell Visits**. Enter the Frigate URL and
-   camera name, and pick your door sensors.
+3. **Settings → Devices & services → Add integration → Doorbell Visits**. Enter the Frigate URL; the next step
+   lists Frigate's cameras to choose from, and you pick your door sensors.
 
 Face names are matched to Home Assistant persons by name; change the map under **Configure**.
 

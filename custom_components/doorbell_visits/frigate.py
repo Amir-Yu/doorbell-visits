@@ -27,6 +27,16 @@ class FrigateClient:
         ) as response:
             return await response.text()
 
+    async def async_get_cameras(self) -> list[str]:
+        """Return the camera names Frigate knows. Raises if unreadable."""
+        async with self._session.get(
+            f"{self._url}/api/config", timeout=TIMEOUT, raise_for_status=True
+        ) as response:
+            cameras = (await response.json()).get("cameras")
+        if not isinstance(cameras, dict):
+            raise ValueError("Frigate config has no cameras")
+        return sorted(cameras)
+
     async def async_get_event(self, event_id: str) -> dict | None:
         """Return one event, or None if it cannot be read."""
         try:

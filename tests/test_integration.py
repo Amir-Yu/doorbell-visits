@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 from unittest.mock import patch
 
+import aiohttp
 import pytest
 import yaml
 
@@ -24,8 +25,8 @@ from pytest_homeassistant_custom_component.common import (
 
 DOMAIN = "doorbell_visits"
 CLIENT = "custom_components.doorbell_visits.frigate.FrigateClient"
+URL = {"frigate_url": "http://frigate:5000"}
 FORM = {
-    "frigate_url": "http://frigate:5000",
     "camera": "doorbell",
     "door_sensor": "binary_sensor.front_door",
     "other_door_sensors": ["binary_sensor.back_door"],
@@ -35,6 +36,20 @@ FORM = {
 @pytest.fixture(autouse=True)
 def _enable(enable_custom_integrations):
     return
+
+
+async def cameras(_self):
+    return ["doorbell", "garage"]
+
+
+async def create_entry(hass: HomeAssistant, form=FORM):
+    """Walk both setup steps like the UI does."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": "user"}
+    )
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], URL)
+    assert result["step_id"] == "camera"
+    return await hass.config_entries.flow.async_configure(result["flow_id"], form)
 
 
 def record(event_id, sub=None, end=True):
@@ -74,14 +89,8 @@ async def test_visit_end_to_end(hass: HomeAssistant, mqtt_mock, freezer):
 
     with patch(f"{CLIENT}.async_get_event", get_event), patch(
         f"{CLIENT}.async_get_version", version
-    ):
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": "user"}
-        )
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"],
-            FORM,
-        )
+    ), patch(f"{CLIENT}.async_get_cameras", cameras):
+        result = await create_entry(hass)
         assert result["type"] == "create_entry"
         await hass.async_block_till_done()
 
@@ -123,12 +132,8 @@ async def test_frigate_down_uses_mqtt_record(hass: HomeAssistant, mqtt_mock, fre
 
     with patch(f"{CLIENT}.async_get_event", get_event), patch(
         f"{CLIENT}.async_get_version", version
-    ):
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN,
-            context={"source": "user"},
-            data=FORM,
-        )
+    ), patch(f"{CLIENT}.async_get_cameras", cameras):
+        result = await create_entry(hass)
         assert result["type"] == "create_entry"
         await hass.async_block_till_done()
         done = async_capture_events(hass, f"{DOMAIN}_visit")
@@ -152,14 +157,11 @@ async def setup(hass, events):
     patches = [
         patch(f"{CLIENT}.async_get_event", get_event),
         patch(f"{CLIENT}.async_get_version", version),
+        patch(f"{CLIENT}.async_get_cameras", cameras),
     ]
     for item in patches:
         item.start()
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN,
-        context={"source": "user"},
-        data=FORM,
-    )
+    result = await create_entry(hass)
     assert result["type"] == "create_entry"
     await hass.async_block_till_done()
     return patches
@@ -280,3 +282,59 @@ async def test_automation_file_sends_notification(
     assert await hass.config_entries.async_unload(entry.entry_id)
     for item in patches:
         item.stop()
+
+
+async def test_setup_offers_frigate_cameras_only(hass: HomeAssistant, mqtt_mock, freezer):
+    async def version(_self):
+        return "0.18.4"
+
+    with patch(f"{CLIENT}.async_get_version", version), patch(
+        f"{CLIENT}.async_get_cameras", cameras
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "user"}
+        )
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], URL)
+        assert result["step_id"] == "camera"
+        pick = next(
+            key for key in result["data_schema"].schema if key == "camera"
+        )
+        assert pick.default() == "doorbell"
+        options = result["data_schema"].schema[pick].config["options"]
+        assert options == ["doorbell", "garage"]
+
+        # A mistyped name is refused instead of watching nothing.
+        with pytest.raises(Exception):
+            await hass.config_entries.flow.async_configure(
+                result["flow_id"], {"camera": "doorball"}
+            )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"camera": "garage"}
+        )
+        assert result["type"] == "create_entry"
+        assert result["options"]["entrances"][0]["camera"] == "garage"
+        await hass.async_block_till_done()
+
+
+@pytest.mark.parametrize(
+    ("cams", "error"),
+    [(aiohttp.ClientError("down"), "cannot_connect"), ([], "no_cameras")],
+)
+async def test_setup_reports_frigate_problems(hass: HomeAssistant, mqtt_mock, freezer, cams, error):
+    async def version(_self):
+        return "0.18.4"
+
+    async def get_cameras(_self):
+        if isinstance(cams, Exception):
+            raise cams
+        return cams
+
+    with patch(f"{CLIENT}.async_get_version", version), patch(
+        f"{CLIENT}.async_get_cameras", get_cameras
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "user"}
+        )
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], URL)
+        assert result["step_id"] == "user"
+        assert result["errors"] == {"base": error}

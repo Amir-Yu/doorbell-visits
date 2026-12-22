@@ -18,6 +18,8 @@ from homeassistant.helpers.selector import (
     EntitySelector,
     EntitySelectorConfig,
     ObjectSelector,
+    SelectSelector,
+    SelectSelectorConfig,
 )
 
 from . import config
@@ -32,7 +34,6 @@ from .const import (
     CONF_NIGHT_START,
     CONF_OTHER_DOORS,
     CONF_PEOPLE,
-    DEFAULT_CAMERA,
     DEFAULT_DOOR_WINDOW,
     DEFAULT_ENTRANCES,
     DEFAULT_FRIGATE_URL,
@@ -65,38 +66,60 @@ class DoorbellVisitsConfigFlow(ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
+    def __init__(self) -> None:
+        self._url = ""
+        self._cameras: list[str] = []
+
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        """Ask for Frigate's address and read its camera list."""
         errors: dict[str, str] = {}
         if user_input is not None:
             client = FrigateClient(self.hass, user_input[CONF_FRIGATE_URL])
             try:
                 await client.async_get_version()
+                cameras = await client.async_get_cameras()
             except (aiohttp.ClientError, TimeoutError, ValueError):
                 errors["base"] = "cannot_connect"
             else:
-                return self.async_create_entry(
-                    title="Doorbell Visits",
-                    data={CONF_FRIGATE_URL: user_input[CONF_FRIGATE_URL]},
-                    options={CONF_ENTRANCES: _entrances(user_input)},
-                )
+                if cameras:
+                    self._url = user_input[CONF_FRIGATE_URL]
+                    self._cameras = cameras
+                    return await self.async_step_camera()
+                errors["base"] = "no_cameras"
 
-        doors = EntitySelectorConfig(domain="binary_sensor")
-        many = EntitySelectorConfig(domain="binary_sensor", multiple=True)
         schema = vol.Schema(
-            {
-                vol.Required(CONF_FRIGATE_URL, default=DEFAULT_FRIGATE_URL): str,
-                vol.Required(CONF_CAMERA, default=DEFAULT_CAMERA): str,
-                vol.Optional(CONF_DOOR_SENSOR): EntitySelector(doors),
-                vol.Optional(CONF_OTHER_DOORS): EntitySelector(many),
-            }
+            {vol.Required(CONF_FRIGATE_URL, default=DEFAULT_FRIGATE_URL): str}
         )
         return self.async_show_form(
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(schema, user_input),
             errors=errors,
         )
+
+    async def async_step_camera(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Pick the doorbell camera from Frigate's own list, and the doors."""
+        if user_input is not None:
+            return self.async_create_entry(
+                title="Doorbell Visits",
+                data={CONF_FRIGATE_URL: self._url},
+                options={CONF_ENTRANCES: _entrances(user_input)},
+            )
+
+        pick = SelectSelectorConfig(options=self._cameras, custom_value=False)
+        doors = EntitySelectorConfig(domain="binary_sensor")
+        many = EntitySelectorConfig(domain="binary_sensor", multiple=True)
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_CAMERA, default=self._cameras[0]): SelectSelector(pick),
+                vol.Optional(CONF_DOOR_SENSOR): EntitySelector(doors),
+                vol.Optional(CONF_OTHER_DOORS): EntitySelector(many),
+            }
+        )
+        return self.async_show_form(step_id="camera", data_schema=schema)
 
     @staticmethod
     @callback

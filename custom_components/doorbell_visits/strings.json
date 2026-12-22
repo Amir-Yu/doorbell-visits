@@ -2,16 +2,23 @@
   "config": {
     "step": {
       "user": {
+        "description": "Where Frigate's API is reachable from Home Assistant. The next step lists its cameras.",
         "data": {
-          "frigate_url": "Frigate API URL",
-          "camera": "Frigate doorbell camera name",
+          "frigate_url": "Frigate API URL"
+        }
+      },
+      "camera": {
+        "description": "Choose the camera at your door.",
+        "data": {
+          "camera": "Doorbell camera",
           "door_sensor": "Door sensor at that camera",
           "other_door_sensors": "Sensors of other doors without a camera"
         }
       }
     },
     "error": {
-      "cannot_connect": "Cannot connect to Frigate"
+      "cannot_connect": "Cannot connect to Frigate",
+      "no_cameras": "Frigate reports no cameras"
     }
   },
   "options": {
