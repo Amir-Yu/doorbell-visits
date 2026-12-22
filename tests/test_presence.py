@@ -301,6 +301,13 @@ class RouterOnlyAway(unittest.TestCase):
         again = p.Presence([ALEX], coverage_complete=False, state=h.to_dict())
         self.assertEqual(again.status(ALEX, T + 10 * MIN)["state"], "away")
 
+    def test_away_saved_by_an_older_version_is_doubted_again(self):
+        # 0.1.4 stored this phone as plain away: no router_only flag at all
+        legacy = {"people": {ALEX: {"phone": {"home": False, "time": T}}}}
+        h = p.Presence([ALEX], coverage_complete=False, state=legacy)
+        h.phone(ALEX, False, T + 5 * MIN, router_only=True)  # same reading, now flagged
+        self.assertEqual(h.status(ALEX, T + 10 * MIN)["state"], "home")
+
 
 if __name__ == "__main__":
     unittest.main()

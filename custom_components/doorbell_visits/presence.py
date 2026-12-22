@@ -86,8 +86,8 @@ class Presence:
             return
         previous = data.get("phone")
         if previous and previous["home"] == home:
-            if previous.get("router_only") and not router_only:
-                previous["router_only"] = False  # GPS agrees now: no longer in doubt
+            # Same news, but how sure we are can change (or be missing in an old save)
+            previous["router_only"] = router_only and not home
             return
         # The first reading ever is old news: any door evidence is newer
         data["phone"] = {
