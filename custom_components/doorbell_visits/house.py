@@ -31,7 +31,7 @@ from .const import (
     SIGNAL_HOUSE,
     STORAGE_VERSION,
 )
-from .presence import Presence, phone_home
+from .presence import Presence, phone_home, router_only_away
 
 TICK = timedelta(minutes=1)
 # direction -> (ends up entering, turned back on the way)
@@ -143,8 +143,13 @@ class House:
                     trackers.append(
                         (tracker.attributes.get("source_type"), tracker.state)
                     )
-            home = phone_home(state.state == STATE_HOME, trackers)
-            self.presence.phone(person, home, self.now())
+            is_home = state.state == STATE_HOME
+            self.presence.phone(
+                person,
+                phone_home(is_home, trackers),
+                self.now(),
+                router_only=router_only_away(is_home, trackers),
+            )
 
     @callback
     def _on_tracker(self, event: Event) -> None:

@@ -13,6 +13,10 @@ PHONE_CONFIRMS = 15 * 60
 CONFLICT_AFTER = 30 * 60
 # A person leaving opens the door before (or just after) the camera sees them
 EXIT_LAG = 10
+# Wi-Fi lost while GPS says home counts as away only if the camera saw someone
+# unrecognized walk out this close (before or after) to the loss
+EXIT_NEAR_WIFI_LOSS = 20 * 60
+KEEP_EXITS = 20
 
 
 def phone_home(person_home: bool, trackers: Sequence[tuple[str | None, str]]) -> bool:
@@ -22,11 +26,14 @@ def phone_home(person_home: bool, trackers: Sequence[tuple[str | None, str]]) ->
     suspended) and a person is home if any one tracker says so. A router sees the
     phone leave the Wi-Fi, so when every router tracker says away, the phone is away.
     """
+    return person_home and not router_only_away(person_home, trackers)
+
+
+def router_only_away(person_home: bool, trackers: Sequence[tuple[str | None, str]]) -> bool:
+    """The person says home but every router tracker lost the phone."""
     routers = [state for kind, state in trackers if kind == "router"]
     routers = [state for state in routers if state in ("home", "not_home")]
-    if person_home and routers and "home" not in routers:
-        return False
-    return person_home
+    return bool(person_home and routers and "home" not in routers)
 
 
 def _state(home: bool) -> str:
@@ -51,6 +58,8 @@ class Presence:
         self._window = door_window
         self.unknown_inside: int = state.get("unknown_inside", 0)
         self.uncovered_entrance_used: dict | None = state.get("uncovered")
+        # Starts of unrecognized people seen leaving: the proof a router-only away needs
+        self._exits: list[float] = list(state.get("exits", []))
         # Not saved: door changes are never inferred across a restart
         self._opens: dict[str, float] = {}
         self._pending: list[dict] = []
@@ -60,20 +69,32 @@ class Presence:
             "people": self._people,
             "unknown_inside": self.unknown_inside,
             "uncovered": self.uncovered_entrance_used,
+            "exits": self._exits,
         }
 
     # Evidence
 
-    def phone(self, person: str, home: bool | None, now: float) -> None:
-        """Record what the phone says. Only home/away flips count as news."""
+    def phone(
+        self, person: str, home: bool | None, now: float, router_only: bool = False
+    ) -> None:
+        """Record what the phone says. Only home/away flips count as news.
+
+        router_only: away because the router lost it while GPS still says home.
+        """
         data = self._people.get(person)
         if data is None or home is None:
             return
         previous = data.get("phone")
         if previous and previous["home"] == home:
+            if previous.get("router_only") and not router_only:
+                previous["router_only"] = False  # GPS agrees now: no longer in doubt
             return
         # The first reading ever is old news: any door evidence is newer
-        data["phone"] = {"home": home, "time": now if previous else 0}
+        data["phone"] = {
+            "home": home,
+            "time": now if previous else 0,
+            "router_only": router_only and not home,
+        }
         if previous:
             data.pop("manual", None)
 
@@ -97,6 +118,8 @@ class Presence:
         for person, entering, round_trip in people:
             if round_trip and not person:
                 continue  # an unknown person who came back changes no count
+            if not person and not entering:
+                self._exits = [*self._exits, start][-KEEP_EXITS:]
             crossing = {
                 "person": person,
                 "entering": entering,
@@ -161,9 +184,17 @@ class Presence:
 
     # Conclusions
 
+    def _phone(self, phone: dict | None) -> dict | None:
+        """The phone's evidence, minus a router-only away nobody walked out to confirm."""
+        if not phone or phone["home"] or not phone.get("router_only"):
+            return phone
+        near = any(abs(t - phone["time"]) <= EXIT_NEAR_WIFI_LOSS for t in self._exits)
+        return phone if near else {**phone, "home": True}
+
     def status(self, person: str, now: float) -> dict:
         data = self._people[person]
-        door, phone, manual = (data.get(k) for k in ("door", "phone", "manual"))
+        door, manual = (data.get(k) for k in ("door", "manual"))
+        phone = self._phone(data.get("phone"))
         conflict = False
         if door and phone and door["home"] != phone["home"]:
             conflict = now - max(door["time"], phone["time"]) > CONFLICT_AFTER

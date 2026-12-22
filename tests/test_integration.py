@@ -349,7 +349,8 @@ async def test_stale_gps_does_not_keep_a_person_home(hass: HomeAssistant, mqtt_m
         "person.alex", "home",
         {"device_trackers": ["device_tracker.alex_gps", "device_tracker.alex_wifi"]},
     )
-    patches = await setup(hass, {})
+    events: dict = {}
+    patches = await setup(hass, events)
     presence = "sensor.doorbell_visits_alex_presence"
     assert hass.states.get(presence).state == "home"
 
@@ -357,6 +358,16 @@ async def test_stale_gps_does_not_keep_a_person_home(hass: HomeAssistant, mqtt_m
     hass.states.async_set("device_tracker.alex_wifi", "not_home", {"source_type": "router"})
     await hass.async_block_till_done()
     assert hass.states.get("person.alex").state == "home"
+    assert hass.states.get(presence).state == "home"  # could be airplane mode
+
+    # The camera sees someone unrecognized walk out: now it is real
+    leaving = record("b")
+    start = leaving["start_time"]
+    leaving["data"]["path_data"] = [[[0.9, 0.9], start], [[0.2, 0.9], start + 4]]
+    events["b"] = leaving
+    await send(hass, "new", leaving)
+    await send(hass, "end", leaving)
+    await advance(hass, freezer, 11)
     assert hass.states.get(presence).state == "away"
 
     hass.states.async_set("device_tracker.alex_wifi", "home", {"source_type": "router"})

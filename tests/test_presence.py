@@ -257,5 +257,50 @@ class PhoneReading(unittest.TestCase):
         self.assertTrue(p.phone_home(True, [("router", "unavailable"), ("gps", "home")]))
 
 
+class RouterOnlyAway(unittest.TestCase):
+    """Wi-Fi lost while GPS says home: airplane mode or really gone? Ask the camera."""
+
+    def lost_wifi(self, at=T):
+        h = house()
+        h.phone(ALEX, False, at, router_only=True)
+        return h
+
+    def test_airplane_mode_with_no_exit_stays_home(self):
+        h = self.lost_wifi()
+        s = h.status(ALEX, T + 5 * MIN)
+        self.assertEqual((s["state"], s["source"]), ("home", "phone"))
+
+    def test_unrecognized_exit_at_that_time_confirms_away(self):
+        h = self.lost_wifi()
+        visit(h, False, who=None, t=T + 5 * MIN, sensor=False)
+        self.assertEqual(h.status(ALEX, T + 10 * MIN)["state"], "away")
+
+    def test_exit_just_before_the_wifi_loss_confirms_away(self):
+        h = self.lost_wifi()
+        visit(h, False, who=None, t=T - 2 * MIN, sensor=False)
+        self.assertEqual(h.status(ALEX, T + 10 * MIN)["state"], "away")
+
+    def test_exit_long_before_does_not_confirm(self):
+        h = self.lost_wifi()
+        visit(h, False, who=None, t=T - 3600, sensor=False)
+        self.assertEqual(h.status(ALEX, T + 10 * MIN)["state"], "home")
+
+    def test_someone_elses_recognized_exit_does_not_confirm(self):
+        h = self.lost_wifi()
+        visit(h, False, who="person.sam", t=T + MIN, sensor=False)
+        self.assertEqual(h.status(ALEX, T + 10 * MIN)["state"], "home")
+
+    def test_gps_leaving_too_makes_it_real_away(self):
+        h = self.lost_wifi()
+        h.phone(ALEX, False, T + MIN)  # the person entity itself went away
+        self.assertEqual(h.status(ALEX, T + 10 * MIN)["state"], "away")
+
+    def test_exits_survive_a_restart(self):
+        h = self.lost_wifi()
+        visit(h, False, who=None, t=T + MIN, sensor=False)
+        again = p.Presence([ALEX], coverage_complete=False, state=h.to_dict())
+        self.assertEqual(again.status(ALEX, T + 10 * MIN)["state"], "away")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -61,6 +61,9 @@ Event `doorbell_visits_presence_changed` reports changes. `person.*` is only rea
   recognized people only (medium confidence).
 - The camera wins over the phone for 10 minutes, then the newer of the two wins.
 - Opening a door that has no camera lets the phones take over.
+- A phone that only left the Wi-Fi (the router lost it, GPS still says home) could be in
+  airplane mode. It counts as away only if the camera saw an unrecognized person walk out
+  within 20 minutes of the Wi-Fi loss.
 
 ## Actions
 `get_visits`, `compose_notification` (waits for a visit and returns title, body, critical),
