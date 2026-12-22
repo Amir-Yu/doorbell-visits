@@ -15,6 +15,20 @@ CONFLICT_AFTER = 30 * 60
 EXIT_LAG = 10
 
 
+def phone_home(person_home: bool, trackers: Sequence[tuple[str | None, str]]) -> bool:
+    """Is the phone home, given the person entity and its trackers' (type, state).
+
+    A GPS tracker can keep an old "home" fix for hours (location services off, app
+    suspended) and a person is home if any one tracker says so. A router sees the
+    phone leave the Wi-Fi, so when every router tracker says away, the phone is away.
+    """
+    routers = [state for kind, state in trackers if kind == "router"]
+    routers = [state for state in routers if state in ("home", "not_home")]
+    if person_home and routers and "home" not in routers:
+        return False
+    return person_home
+
+
 def _state(home: bool) -> str:
     return "home" if home else "away"
 

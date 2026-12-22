@@ -338,3 +338,31 @@ async def test_setup_reports_frigate_problems(hass: HomeAssistant, mqtt_mock, fr
         result = await hass.config_entries.flow.async_configure(result["flow_id"], URL)
         assert result["step_id"] == "user"
         assert result["errors"] == {"base": error}
+
+
+async def test_stale_gps_does_not_keep_a_person_home(hass: HomeAssistant, mqtt_mock, freezer):
+    hass.states.async_set("binary_sensor.front_door", "unknown")
+    hass.states.async_set("binary_sensor.back_door", "off")
+    hass.states.async_set("device_tracker.alex_gps", "home", {"source_type": "gps"})
+    hass.states.async_set("device_tracker.alex_wifi", "home", {"source_type": "router"})
+    hass.states.async_set(
+        "person.alex", "home",
+        {"device_trackers": ["device_tracker.alex_gps", "device_tracker.alex_wifi"]},
+    )
+    patches = await setup(hass, {})
+    presence = "sensor.doorbell_visits_alex_presence"
+    assert hass.states.get(presence).state == "home"
+
+    # The router loses the phone; GPS keeps its old fix so the person stays home
+    hass.states.async_set("device_tracker.alex_wifi", "not_home", {"source_type": "router"})
+    await hass.async_block_till_done()
+    assert hass.states.get("person.alex").state == "home"
+    assert hass.states.get(presence).state == "away"
+
+    hass.states.async_set("device_tracker.alex_wifi", "home", {"source_type": "router"})
+    await hass.async_block_till_done()
+    assert hass.states.get(presence).state == "home"
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    for item in patches:
+        item.stop()

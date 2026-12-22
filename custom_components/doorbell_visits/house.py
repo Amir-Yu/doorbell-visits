@@ -9,7 +9,9 @@ from homeassistant.const import STATE_HOME, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
+    TrackStates,
     async_track_state_change_event,
+    async_track_state_change_filtered,
     async_track_time_interval,
 )
 from homeassistant.helpers.storage import Store
@@ -29,7 +31,7 @@ from .const import (
     SIGNAL_HOUSE,
     STORAGE_VERSION,
 )
-from .presence import Presence
+from .presence import Presence, phone_home
 
 TICK = timedelta(minutes=1)
 # direction -> (ends up entering, turned back on the way)
@@ -79,6 +81,10 @@ class House:
             self._unsubscribe.append(
                 async_track_state_change_event(self.hass, self.people, self._on_person)
             )
+            trackers = async_track_state_change_filtered(
+                self.hass, TrackStates(False, set(), {"device_tracker"}), self._on_tracker
+            )
+            self._unsubscribe.append(trackers.async_remove)
         self._unsubscribe.append(
             self.hass.bus.async_listen(EVENT_VISIT, self._on_visit)
         )
@@ -130,7 +136,25 @@ class House:
     def _read_phone(self, person: str) -> None:
         state = self.hass.states.get(person)
         if state and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-            self.presence.phone(person, state.state == STATE_HOME, self.now())
+            trackers = []
+            for entity_id in state.attributes.get("device_trackers") or []:
+                tracker = self.hass.states.get(entity_id)
+                if tracker:
+                    trackers.append(
+                        (tracker.attributes.get("source_type"), tracker.state)
+                    )
+            home = phone_home(state.state == STATE_HOME, trackers)
+            self.presence.phone(person, home, self.now())
+
+    @callback
+    def _on_tracker(self, event: Event) -> None:
+        """A tracker changed: the person may stay home while the router lost them."""
+        entity_id = event.data["entity_id"]
+        for person in self.people:
+            state = self.hass.states.get(person)
+            if state and entity_id in (state.attributes.get("device_trackers") or []):
+                self._read_phone(person)
+        self.update()
 
     @callback
     def _on_person(self, event: Event) -> None:

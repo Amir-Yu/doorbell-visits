@@ -233,5 +233,29 @@ class Message(unittest.TestCase):
         self.assertFalse(n.compose(v([("Kim", "arriving")], night=True))["critical"])
 
 
+class PhoneReading(unittest.TestCase):
+    """A stale GPS fix must not keep a phone home that the router lost."""
+
+    def test_router_away_beats_stale_gps_home(self):
+        self.assertFalse(p.phone_home(True, [("gps", "home"), ("router", "not_home")]))
+
+    def test_router_home_keeps_home(self):
+        self.assertTrue(p.phone_home(True, [("gps", "home"), ("router", "home")]))
+
+    def test_one_router_home_is_enough(self):
+        trackers = [("router", "not_home"), ("router", "home")]
+        self.assertTrue(p.phone_home(True, trackers))
+
+    def test_no_router_trusts_the_person(self):
+        self.assertTrue(p.phone_home(True, [("gps", "home")]))
+        self.assertFalse(p.phone_home(False, [("gps", "not_home")]))
+
+    def test_person_away_stays_away_even_if_router_says_home(self):
+        self.assertFalse(p.phone_home(False, [("gps", "not_home"), ("router", "home")]))
+
+    def test_router_with_unusable_state_is_ignored(self):
+        self.assertTrue(p.phone_home(True, [("router", "unavailable"), ("gps", "home")]))
+
+
 if __name__ == "__main__":
     unittest.main()
